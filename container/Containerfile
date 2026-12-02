@@ -1,0 +1,23 @@
+# Everything the build needs, so nothing gets installed on the host. Built and run by ../pod.sh.
+# The Playwright image brings Node and a Chromium that matches playwright@1.65.0 in bun.lock.
+FROM mcr.microsoft.com/playwright:v1.65.0-noble
+
+# uv runs the Python scripts with their inline dependencies (numpy, scipy, shapely, ...); wheels only, no compilers.
+COPY --from=ghcr.io/astral-sh/uv:0.8 /uv /uvx /usr/local/bin/
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 libvips-tools imagemagick ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ # The scripts call ImageMagick 7's `magick`; Ubuntu ships version 6, whose `convert` takes the same arguments here.
+ && ln -s /usr/bin/convert /usr/local/bin/magick
+
+# The npm packages at the exact versions of bun.lock, copied into the node_modules volume on first run (pod.sh).
+RUN mkdir -p /opt/deps && cd /opt/deps \
+ && npm install --no-save --no-package-lock --no-audit --no-fund --ignore-scripts playwright@1.65.0 three@0.170.0
+
+ENV UV_CACHE_DIR=/cache/uv \
+    UV_PYTHON_PREFERENCE=only-system \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    CHROMIUM_ARGS="--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist"
+
+WORKDIR /work

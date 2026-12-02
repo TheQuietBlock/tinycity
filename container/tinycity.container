@@ -1,0 +1,39 @@
+# Podman Quadlet unit: serves the static site with an unprivileged nginx in a rootless container, as a systemd user service.
+# Copy site/ to ~/tinycity/site and this file to ~/.config/containers/systemd/, then:
+#   systemctl --user daemon-reload && systemctl --user start tinycity
+#   loginctl enable-linger "$USER"     # keep it running when you are logged out, and start it at boot
+# Behind a reverse proxy or tunnel that runs as a container: replace PublishPort with Network=<that container's network>
+# and point the proxy at http://tinycity:8080.
+[Unit]
+Description=Tinycity: isometric map of Vianen (nginx)
+
+[Container]
+Image=docker.io/nginxinc/nginx-unprivileged:stable-alpine
+ContainerName=tinycity
+Volume=%h/tinycity/site:/usr/share/nginx/html:ro,Z
+# Only reachable from this machine.
+PublishPort=127.0.0.1:8080:8080
+
+# Read-only root filesystem. nginx writes its pid and temp files to /tmp.
+ReadOnly=true
+Tmpfs=/tmp:rw,noexec,nosuid
+Tmpfs=/var/cache/nginx:rw,noexec,nosuid
+# Runs as UID 101 on port 8080: no capabilities needed.
+DropCapability=ALL
+NoNewPrivileges=true
+
+HealthCmd=wget -q -O /dev/null http://127.0.0.1:8080/
+HealthInterval=30s
+HealthTimeout=5s
+HealthRetries=3
+HealthStartPeriod=10s
+
+Label=io.containers.autoupdate=registry
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,8 @@
+data/
+node_modules/
+out/
+site/
+.venv/
+__pycache__/
+site.env
+local/
