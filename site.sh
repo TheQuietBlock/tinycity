@@ -7,7 +7,7 @@ set -euo pipefail
 builtin cd "$(dirname "$0")"
 SCALE="${SCALE:-4}"
 SITE=site
-VIEWS=$(builtin cd scripts && python3 -c "from config import VIEWS; print(*VIEWS)")
+mapfile -t VIEWS < <(builtin cd scripts && python3 -c "from config import VIEWS; print('\n'.join(map(str, VIEWS)))")
 
 stamp=$(date +%Y%m%d-%H%M%S)
 rm -rf "$SITE" && mkdir -p "$SITE/tiles-$stamp"
@@ -17,7 +17,7 @@ pyramid() {  # image, name under tiles-<stamp>/
   rm -f "$SITE/tiles-$stamp/$2.dzi" "$SITE/tiles-$stamp/$2_files/vips-properties.xml"
 }
 
-for look in $VIEWS; do
+for look in "${VIEWS[@]}"; do
   # Looking north-east (45) keeps the names it always had; the other views go into a folder of their own.
   suffix=$([ "$look" = 45 ] && echo "" || echo "-v$look")
   dir=$([ -z "$suffix" ] && echo "" || echo "v$look/")
@@ -33,7 +33,7 @@ for look in $VIEWS; do
   fi
 done
 
-python3 - "$SCALE" "$stamp" "$SITE" $VIEWS <<'PY'
+python3 - "$SCALE" "$stamp" "$SITE" "${VIEWS[@]}" <<'PY'
 import json, os, sys
 scale, stamp, site, *views = sys.argv[1:]
 m = json.load(open(f"out/tiles-{scale}/layout.json"))
@@ -56,6 +56,7 @@ if [ -z "${SITE_URL:-}" ] && [ -f site.env ]; then
   SITE_URL=$(sed -n 's/^SITE_URL=//p' site.env | tail -n 1 | sed "s/^['\"]//; s/['\"]$//")
 fi
 python3 - "$SITE/index.html" "${SITE_URL:-}" <<'PY'
+import html
 import sys
 from pathlib import Path
 
@@ -63,7 +64,10 @@ p = Path(sys.argv[1])
 url = sys.argv[2].rstrip("/")
 text = p.read_text()
 if url:
-    text = text.replace("__SITE_URL__", f"{url}/")
+    if not url.startswith(("https://", "http://")):
+        sys.exit(f"Invalid SITE_URL scheme (expected http:// or https://): {url}")
+    safe_url = html.escape(f"{url}/", quote=True)
+    text = text.replace("__SITE_URL__", safe_url)
 else:
     text = "\n".join(line for line in text.splitlines() if "__SITE_URL__" not in line) + "\n"
 p.write_text(text)
