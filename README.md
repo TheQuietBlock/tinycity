@@ -73,6 +73,18 @@ For link previews, set `SITE_URL` (or put `SITE_URL=https://…` in `site.env`, 
 
 GitHub Pages works too: `./deploy.sh` publishes `site/` to the `gh-pages` branch as one fresh commit.
 
+## Production: tinycity.vdgun.eu
+
+The live site runs on pandora from [TheQuietBlock/box-of-pods](https://github.com/TheQuietBlock/box-of-pods): the units `web/tinycity.container` and `web/tinycity.nginx.conf` (see "Tiny city" in its README). It serves the output of `./site.sh` from `/var/www/tinycity`. `container/tinycity.container` in this repository is not used there.
+
+The nginx config sends a Content-Security-Policy that allows the one inline `<script>` in `viewer/index.html` by its hash. When that script changes, update the `sha256-...` value in `web/tinycity.nginx.conf` in box-of-pods, or the map stops working. Compute the new hash with:
+
+```sh
+python3 -c "import re,hashlib,base64;s=open('viewer/index.html').read();b=re.findall(r'<script>(.*?)</script>',s,re.S)[0];print('sha256-'+base64.b64encode(hashlib.sha256(b.encode()).digest()).decode())"
+```
+
+The OpenSeadragon script from cdnjs carries a Subresource Integrity hash. When you change its version, replace the `integrity` value with the one cdnjs lists for that file.
+
 ## Still to do
 
 - Places and stories in `scripts/landmarks.py` (Lekpoort, Grote Kerk, Stadhuis, Batenburg…), a tour in `scripts/build_history.py`
