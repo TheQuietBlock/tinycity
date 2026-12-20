@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="__SITE_URL__og.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:wght@500;600&family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:wght@500;600&family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" referrerpolicy="no-referrer">
 <style>
   /* Layout: the map fills the screen; small night-sky panels float in its corners, tilt-shift blur on the top and bottom edges. */
   :root {
@@ -409,6 +409,22 @@
   let EN = {};
   const T = (text) => (LANG === 'en' && text && EN[text]) || text;
   const L = (nl, en) => (LANG === 'en' ? en : nl);
+  function safeHref(u) {
+    try {
+      const p = new URL(u, location.href);
+      return p.protocol === 'https:' || p.protocol === 'http:' ? p.href : '';
+    } catch { return ''; }
+  }
+  function makeLink(u, label) {
+    const href = safeHref(u);
+    if (!href) return null;
+    const a = document.createElement('a');
+    a.href = href;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = label;
+    return a;
+  }
   const onLang = [];
   const SWAPS = [['en', 'nl', 'textContent'], ['enHtml', 'nlHtml', 'innerHTML']];
   const ATTRS = [['enLabel', 'aria-label'], ['enTitle', 'title'], ['enPlaceholder', 'placeholder']];
@@ -769,14 +785,17 @@
       const img = document.getElementById('info-img');
       img.src = ph.src;
       img.alt = T(ph.credit);
-      document.getElementById('info-credit').innerHTML = `<a href="${ph.url}" target="_blank" rel="noopener">${T(ph.credit)}</a>`;
+      const credit = document.getElementById('info-credit');
+      const link = makeLink(ph.url, T(ph.credit));
+      if (link) credit.replaceChildren(link);
+      else credit.textContent = T(ph.credit);
     }
     const more = h.more || stop?.more;
     const links = [];
-    if (more) links.push(`<a href="${more}" target="_blank" rel="noopener">${READ_MORE()}</a>`);
-    if (h.web) links.push(`<a href="${h.web}" target="_blank" rel="noopener">Website →</a>`);
+    if (more) { const a = makeLink(more, READ_MORE()); if (a) links.push(a); }
+    if (h.web) { const a = makeLink(h.web, 'Website →'); if (a) links.push(a); }
     const linksEl = document.getElementById('info-links');
-    linksEl.innerHTML = links.join('');
+    linksEl.replaceChildren(...links);
     linksEl.hidden = !links.length;
     const stopBtn = document.getElementById('info-stop');
     stopBtn.hidden = !stop;
@@ -874,8 +893,13 @@
     document.getElementById('tour-figure').hidden = !s.photos.length;
     const more = document.getElementById('tour-more');
     more.hidden = !s.more;
-    if (s.more) more.innerHTML = `<a href="${s.more}" target="_blank" rel="noopener">${READ_MORE()}</a>`;
-    document.getElementById('tour-src').innerHTML = `${L('Bron', 'Source')}: <a href="${s.source.url}" target="_blank" rel="noopener">${s.source.label}</a>`;
+    const moreLink = s.more ? makeLink(s.more, READ_MORE()) : null;
+    if (moreLink) more.replaceChildren(moreLink);
+    else more.hidden = true;
+    const srcEl = document.getElementById('tour-src');
+    const srcLink = makeLink(s.source.url, s.source.label);
+    if (srcLink) srcEl.replaceChildren(`${L('Bron', 'Source')}: `, srcLink);
+    else srcEl.textContent = `${L('Bron', 'Source')}: ${s.source.label}`;
     document.getElementById('tour-prev').disabled = current === 0;
     document.getElementById('tour-next').textContent = current === stops.length - 1 ? L('Opnieuw', 'Start again') : L('Volgende →', 'Next →');
   }
@@ -890,7 +914,10 @@
     const img = document.getElementById('tour-img');
     img.src = ph.src;
     img.alt = T(ph.credit);
-    document.getElementById('tour-credit').innerHTML = `<a href="${ph.url}" target="_blank" rel="noopener">${T(ph.credit)}</a>`;
+    const credit = document.getElementById('tour-credit');
+    const creditLink = makeLink(ph.url, T(ph.credit));
+    if (creditLink) credit.replaceChildren(creditLink);
+    else credit.textContent = T(ph.credit);
     const dots = document.getElementById('tour-dots');
     dots.hidden = photos.length < 2;
     dots.innerHTML = '';
@@ -1013,7 +1040,11 @@
       hit?.el.classList.add('on');
       hovered = hit;
       document.getElementById('map').classList.toggle('over-hotspot', !!hit);
-      if (hit) tip.innerHTML = `<b>${T(hit.name)}</b>${T(hit.note || hit.kind || '')}`;
+      if (hit) {
+        const b = document.createElement('b');
+        b.textContent = T(hit.name);
+        tip.replaceChildren(b, T(hit.note || hit.kind || ''));
+      }
       tip.hidden = !hit;
     }
     if (hit && ev) {
@@ -1072,7 +1103,8 @@
   // A shared link like …#Sint-Willibrorduskerk opens on that place.
   function openFromHash() {
     if (!viewer || !viewer.world.getItemCount()) return;
-    const h = decodeURIComponent(location.hash.slice(1));
+    let h;
+    try { h = decodeURIComponent(location.hash.slice(1)); } catch { return; }
     const tour = h.match(/^van-toen(?:-(\d+))?$/);
     if (tour) {
       if (stops.length) goStop((parseInt(tour[1] || '1') || 1) - 1);

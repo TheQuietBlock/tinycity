@@ -52,8 +52,22 @@ PY
 cp viewer/index.html viewer/en.json viewer/og.png data/build/places.json data/build/hotspots.json data/build/routes.json data/build/history.json data/build/traffic.json "$SITE/"
 # The public address for link previews (og:url, og:image): SITE_URL, or a site.env file next to this script that
 # sets it (kept out of git). Without one, those tags are left out.
-[ -z "${SITE_URL:-}" ] && [ -f site.env ] && . ./site.env
-if [ -n "${SITE_URL:-}" ]; then sed -i "s#__SITE_URL__#${SITE_URL%/}/#g" "$SITE/index.html"; else sed -i '/__SITE_URL__/d' "$SITE/index.html"; fi
+if [ -z "${SITE_URL:-}" ] && [ -f site.env ]; then
+  SITE_URL=$(sed -n 's/^SITE_URL=//p' site.env | tail -n 1 | sed "s/^['\"]//; s/['\"]$//")
+fi
+python3 - "$SITE/index.html" "${SITE_URL:-}" <<'PY'
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+url = sys.argv[2].rstrip("/")
+text = p.read_text()
+if url:
+    text = text.replace("__SITE_URL__", f"{url}/")
+else:
+    text = "\n".join(line for line in text.splitlines() if "__SITE_URL__" not in line) + "\n"
+p.write_text(text)
+PY
 cp -r data/build/history "$SITE/history"
 [ -d data/build/photos ] && cp -r data/build/photos "$SITE/photos"
 touch "$SITE/.nojekyll"

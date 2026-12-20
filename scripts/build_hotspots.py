@@ -9,12 +9,11 @@ the viewer turns them into image pixels with map.json. Output: data/build/hotspo
 import hashlib
 import json
 import math
-import subprocess
 import urllib.parse
 
 import numpy as np
 
-from build_history import commons_thumb, download
+from build_history import commons_thumb, download, resize_jpeg
 from config import BUILD, CX, CY, VIEWS
 from geo import screen as project
 
@@ -92,7 +91,7 @@ def photo(name, credit):
     if not dst.exists():
         PHOTOS.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(download(commons_thumb(name)))
-        subprocess.run(["magick", str(dst), "-resize", "640x640>", "-quality", "82", str(dst)], check=True)
+        resize_jpeg(dst)
     return {"src": f"photos/{dst.name}", "credit": credit, "url": f"https://commons.wikimedia.org/wiki/File:{urllib.parse.quote(name)}"}
 
 
