@@ -41,10 +41,13 @@ BGT_COLLECTIONS = [
 ]
 
 
-def get(url, binary=False, tries=5):
+def get(url, binary=False, tries=5, expected_host=None):
     for attempt in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120) as r:
+                final = urllib.parse.urlparse(r.geturl())
+                if final.scheme != "https" or (expected_host and final.hostname != expected_host):
+                    raise ValueError(f"Unexpected redirect URL: {r.geturl()}")
                 data = r.read()
                 return data if binary else json.loads(data)
         except Exception as e:  # noqa: BLE001
@@ -52,6 +55,15 @@ def get(url, binary=False, tries=5):
                 raise
             print(f"retry {attempt + 1} {url[:100]}: {e}", file=sys.stderr)
             time.sleep(2 * (attempt + 1))
+
+
+def check_next(url, host):
+    if url is None:
+        return None
+    p = urllib.parse.urlparse(url)
+    if p.scheme != "https" or p.hostname != host:
+        raise ValueError(f"Unexpected pagination URL: {url}")
+    return url
 
 
 def fetch_3dbag():
@@ -62,13 +74,13 @@ def fetch_3dbag():
     n = 0
     with open(out.with_suffix(".tmp"), "w") as f:
         while url:
-            page = get(url)
+            page = get(url, expected_host="api.3dbag.nl")
             transform = page["metadata"]["transform"]
             for feat in page["features"]:
                 feat["transform"] = transform
                 f.write(json.dumps(feat) + "\n")
                 n += 1
-            url = next((l["href"] for l in page["links"] if l["rel"] == "next"), None)
+            url = check_next(next((l["href"] for l in page["links"] if l["rel"] == "next"), None), "api.3dbag.nl")
             print(f"3dbag {n}/{page['numberMatched']}", file=sys.stderr)
     out.with_suffix(".tmp").rename(out)
 
@@ -83,9 +95,9 @@ def fetch_bgt(coll):
     url = f"https://api.pdok.nl/lv/bgt/ogc/v1/collections/{coll}/items?{q}"
     feats = []
     while url:
-        page = get(url)
+        page = get(url, expected_host="api.pdok.nl")
         feats += page["features"]
-        url = next((l["href"] for l in page["links"] if l["rel"] == "next"), None)
+        url = check_next(next((l["href"] for l in page["links"] if l["rel"] == "next"), None), "api.pdok.nl")
     # The API also serves retired versions of objects; keep only the current ones.
     current = [f for f in feats if not f["properties"].get("eind_registratie")]
     out.write_text(json.dumps({"type": "FeatureCollection", "features": current}))

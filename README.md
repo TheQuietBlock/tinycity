@@ -52,30 +52,13 @@ Overlays (search, hotspots, routes, tour, traffic) are JSON files next to the ti
 - `build_ground.py` and `build_trees.py` work in strips, so they fit in memory for an area this size.
 - `build.sh` has `RENDER_ONLY=1`; the Chromium flags come from `CHROMIUM_ARGS`.
 
-## Hosting on your own server (rootless)
+## Hosting
 
-The server only serves static files: it needs Podman, not the build tools. Build here, copy `site/` over, and run an unprivileged nginx as a systemd user service with the Quadlet unit in `container/tinycity.container`:
-
-```sh
-# from this machine
-rsync -a --delete site/ server:tinycity/site/      # or: tar -C site -cf - . | ssh server 'tar -C tinycity/site -xf -'
-scp container/tinycity.container server:.config/containers/systemd/
-
-# on the server, as a normal user
-systemctl --user daemon-reload && systemctl --user start tinycity
-loginctl enable-linger "$USER"
-curl -I http://127.0.0.1:8080/
-```
-
-The container runs as an unprivileged user with no capabilities and a read-only root filesystem, and it mounts the site read-only. It listens on `127.0.0.1:8080`. For a domain and HTTPS, put a reverse proxy or a tunnel in front of it; if that runs as a container, share a Podman network with it and use `http://tinycity:8080` (see the comments in the unit). On SELinux systems, the site files need the label `container_file_t` (`chcon -R -t container_file_t ~/tinycity/site`) when the user running the container does not own them. After a new build, copying `site/` again updates the site.
+The live site runs on pandora from [TheQuietBlock/box-of-pods](https://github.com/TheQuietBlock/box-of-pods): the units `web/tinycity.container` and `web/tinycity.nginx.conf` (see "Tiny city" in its README). It serves the output of `./site.sh` from `/var/www/tinycity`.
 
 For link previews, set `SITE_URL` (or put `SITE_URL=https://…` in `site.env`, which git ignores) before `./site.sh`; it fills in `og:url` and `og:image`.
 
 GitHub Pages works too: `./deploy.sh` publishes `site/` to the `gh-pages` branch as one fresh commit.
-
-## Production: tinycity.vdgun.eu
-
-The live site runs on pandora from [TheQuietBlock/box-of-pods](https://github.com/TheQuietBlock/box-of-pods): the units `web/tinycity.container` and `web/tinycity.nginx.conf` (see "Tiny city" in its README). It serves the output of `./site.sh` from `/var/www/tinycity`. `container/tinycity.container` in this repository is not used there.
 
 The nginx config sends a Content-Security-Policy that allows the one inline `<script>` in `viewer/index.html` by its hash. When that script changes, update the `sha256-...` value in `web/tinycity.nginx.conf` in box-of-pods, or the map stops working. Compute the new hash with:
 

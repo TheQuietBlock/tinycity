@@ -7,7 +7,7 @@
 //   --look 135     the compass direction the camera looks in; 45 (north-east) is the default, other views get -v<look>
 import { createServer } from 'node:http';
 import { readFile, mkdir, writeFile, stat } from 'node:fs/promises';
-import { extname, join, resolve } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -18,10 +18,18 @@ function arg(name, fallback) {
   return i > 0 ? process.argv[i + 1] : fallback;
 }
 
+const ALLOWED_DIRS = ['render', 'data/build', 'node_modules'].map((d) => join(ROOT, d) + sep);
+
 function serve() {
   const server = createServer(async (req, res) => {
-    const path = join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname));
-    if (!path.startsWith(ROOT)) return res.writeHead(403).end();
+    let pathname;
+    try {
+      pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    } catch {
+      return res.writeHead(400).end();
+    }
+    const path = resolve(ROOT, '.' + pathname);
+    if (!ALLOWED_DIRS.some((dir) => path.startsWith(dir))) return res.writeHead(403).end();
     try {
       const body = await readFile(path);
       res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'application/octet-stream' }).end(body);

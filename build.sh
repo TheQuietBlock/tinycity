@@ -14,7 +14,7 @@ if [ -z "${RENDER_ONLY:-}" ]; then
   (builtin cd scripts && uv run --quiet build_trees.py 2>&1 | grep -v GDAL_NODATA)
   (builtin cd scripts && uv run --quiet build_ground.py)
   (builtin cd scripts && python3 build_places.py)
-  (builtin cd scripts && uv run --quiet --with numpy python build_hotspots.py)
+  (builtin cd scripts && uv run --quiet --with numpy --with pillow python build_hotspots.py)
   (builtin cd scripts && python3 build_routes.py)
   (builtin cd scripts && uv run --quiet build_traffic.py)
   (builtin cd scripts && python3 build_history.py)
@@ -30,7 +30,7 @@ for look in $VIEWS; do
 done
 
 layout="out/tiles-$SCALE/layout.json"
-read -r W H C < <(python3 -c "import json; d=json.load(open('$layout')); print(d['width'], d['height'], d['cols'])")
+read -r W H C < <(python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d['width'], d['height'], d['cols'])" "$layout")
 join() {  # tile folder, output image, bands to keep
   vips arrayjoin "$(/bin/ls "$1"/*.png | tr '\n' ' ')" out/joined.v --across "$C"
   vips extract_area out/joined.v out/cropped.v 0 0 "$W" "$H"

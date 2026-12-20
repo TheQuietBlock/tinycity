@@ -11,7 +11,6 @@ Output: data/build/history.json and data/build/history/*.jpg
 import hashlib
 import json
 import re
-import subprocess
 import time
 import urllib.parse
 import urllib.request
@@ -80,6 +79,14 @@ def route_order(stops):
     return path
 
 
+def resize_jpeg(path, max_size=640, quality=82):
+    from PIL import Image
+
+    with Image.open(path) as img:
+        img.thumbnail((max_size, max_size))
+        img.convert("RGB").save(path, format="JPEG", quality=quality)
+
+
 def main():
     out_dir = BUILD / "history"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -94,7 +101,7 @@ def main():
             dst = out_dir / f"{i:02d}_{k}.jpg"
             if not dst.exists():
                 dst.write_bytes(download(commons_thumb(name)))
-                subprocess.run(["magick", str(dst), "-resize", "640x640>", "-quality", "82", str(dst)], check=True)
+                resize_jpeg(dst)
             stop["photos"].append({"src": f"history/{dst.name}", "credit": credit,
                                    "url": f"https://commons.wikimedia.org/wiki/File:{urllib.parse.quote(name)}"})
         stops.append(stop)
