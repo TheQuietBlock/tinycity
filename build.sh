@@ -23,8 +23,8 @@ fi
 [ -d node_modules ] || bun install
 # Every view in scripts/config.py, each with the mask of buildings and trees that the viewer draws again over the
 # cars and walkers behind them.
-VIEWS=$(builtin cd scripts && python3 -c "from config import VIEWS; print(*VIEWS)")
-for look in $VIEWS; do
+mapfile -t VIEWS < <(builtin cd scripts && python3 -c "from config import VIEWS; print('\n'.join(map(str, VIEWS)))")
+for look in "${VIEWS[@]}"; do
   node render/run.mjs all --scale "$SCALE" --tile 2048 --kuwahara 2 --look "$look"
   node render/run.mjs all --scale "$SCALE" --tile 2048 --pass objects --look "$look"
 done
@@ -32,12 +32,13 @@ done
 layout="out/tiles-$SCALE/layout.json"
 read -r W H C < <(python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d['width'], d['height'], d['cols'])" "$layout")
 join() {  # tile folder, output image, bands to keep
-  vips arrayjoin "$(/bin/ls "$1"/*.png | tr '\n' ' ')" out/joined.v --across "$C"
+  local tiles=("$1"/*.png)
+  vips arrayjoin "${tiles[*]}" out/joined.v --across "$C"
   vips extract_area out/joined.v out/cropped.v 0 0 "$W" "$H"
   vips extract_band out/cropped.v "$2[compression=1]" 0 --n "$3"
   rm -f out/joined.v out/cropped.v
 }
-for look in $VIEWS; do
+for look in "${VIEWS[@]}"; do
   suffix=$([ "$look" = 45 ] && echo "" || echo "-v$look")
   join "out/tiles-$SCALE$suffix" "out/full-$SCALE$suffix.png" 3
   join "out/tiles-$SCALE-objects$suffix" "out/objects-$SCALE$suffix.png" 1

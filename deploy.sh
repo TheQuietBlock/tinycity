@@ -20,6 +20,10 @@ echo "Pushed $(find site -type f | wc -l) files to gh-pages"
 # Wait for GitHub Pages to build exactly this commit; its builds sometimes fail for no stated reason,
 # so ask for one more build before giving up.
 repo=$(echo "$remote" | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')
+if [[ ! "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+  echo "Unexpected GitHub repository slug: $repo" >&2
+  exit 1
+fi
 for attempt in 1 2; do
   for _ in $(seq 60); do
     read -r status commit < <(gh api "repos/$repo/pages/builds/latest" --jq '.status + " " + .commit' 2>/dev/null || echo "unknown -")

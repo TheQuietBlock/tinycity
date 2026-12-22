@@ -28,6 +28,7 @@ function serve() {
     } catch {
       return res.writeHead(400).end();
     }
+    if (pathname.includes('\0')) return res.writeHead(400).end();
     const path = resolve(ROOT, '.' + pathname);
     if (!ALLOWED_DIRS.some((dir) => path.startsWith(dir))) return res.writeHead(403).end();
     try {
@@ -50,7 +51,8 @@ async function openScene(scale, kuwahara, pass, look) {
   const page = await browser.newPage();
   page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()));
   page.on('pageerror', (e) => console.error('page error:', e.message));
-  await page.goto(`http://127.0.0.1:${server.address().port}/render/index.html?scale=${scale}&kuwahara=${kuwahara}&pass=${pass}&look=${look}`);
+  const qs = new URLSearchParams({ scale, kuwahara, pass, look });
+  await page.goto(`http://127.0.0.1:${server.address().port}/render/index.html?${qs}`);
   await page.waitForFunction(() => window.ready || window.loadError, null, { timeout: 300_000 });
   const err = await page.evaluate(() => window.loadError);
   if (err) throw new Error(err);
