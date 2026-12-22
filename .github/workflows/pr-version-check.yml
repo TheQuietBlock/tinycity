@@ -1,0 +1,39 @@
+name: PR Version Marker Check
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - edited
+      - synchronize
+      - reopened
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check-pr-title:
+    name: Validate [MAJ]/[MIN]/[PAT] prefix
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check PR title starts with [MAJ], [MIN], or [PAT]
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$PR_TITLE" =~ ^\[(MAJ|MIN|PAT)\][[:space:]]+[^[:space:]] ]]; then
+            echo "::error::PR title must start with [MAJ], [MIN], or [PAT] followed by a space and description."
+            echo "Current title: $PR_TITLE"
+            echo "Examples:"
+            echo "  [PAT] Fix nginx header configuration"
+            echo "  [MIN] Add automated versioning pipeline"
+            echo "  [MAJ] Replace legacy deployment layout"
+            exit 1
+          fi
+          echo "Valid PR version marker detected in title: $PR_TITLE"
