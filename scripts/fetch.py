@@ -41,6 +41,25 @@ BGT_COLLECTIONS = [
 ]
 
 
+MAX_RESPONSE_BYTES = 256 * 1024 * 1024  # 256 MiB cap per response
+
+
+def write_atomic(path, data):
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    if isinstance(data, str):
+        tmp.write_text(data)
+    else:
+        tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+def read_limited(response, limit=MAX_RESPONSE_BYTES):
+    data = response.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError(f"Response exceeded {limit} bytes from {response.geturl()}")
+    return data
+
+
 def get(url, binary=False, tries=5, expected_host=None):
     for attempt in range(tries):
         try:
@@ -48,7 +67,7 @@ def get(url, binary=False, tries=5, expected_host=None):
                 final = urllib.parse.urlparse(r.geturl())
                 if final.scheme != "https" or (expected_host and final.hostname != expected_host):
                     raise ValueError(f"Unexpected redirect URL: {r.geturl()}")
-                data = r.read()
+                data = read_limited(r)
                 return data if binary else json.loads(data)
         except Exception as e:  # noqa: BLE001
             if attempt == tries - 1:
@@ -100,7 +119,7 @@ def fetch_bgt(coll):
         url = check_next(next((l["href"] for l in page["links"] if l["rel"] == "next"), None), "api.pdok.nl")
     # The API also serves retired versions of objects; keep only the current ones.
     current = [f for f in feats if not f["properties"].get("eind_registratie")]
-    out.write_text(json.dumps({"type": "FeatureCollection", "features": current}))
+    write_atomic(out, json.dumps({"type": "FeatureCollection", "features": current}))
     print(f"bgt {coll}: {len(current)} current of {len(feats)}", file=sys.stderr)
 
 
@@ -126,7 +145,7 @@ def fetch_aerial(ix, iy, chunk=CHUNK, res=0.25):
             "FORMAT": "image/jpeg",
         }
     )
-    out.write_bytes(get(f"https://service.pdok.nl/hwh/luchtfotorgb/wms/v1_0?{q}", binary=True))
+    write_atomic(out, get(f"https://service.pdok.nl/hwh/luchtfotorgb/wms/v1_0?{q}", binary=True, expected_host="service.pdok.nl"))
 
 
 def fetch_ahn(cov, ix, iy, chunk=CHUNK):
@@ -141,7 +160,7 @@ def fetch_ahn(cov, ix, iy, chunk=CHUNK):
         "https://service.pdok.nl/rws/ahn/wcs/v1_0?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage"
         f"&COVERAGEID={cov}&SUBSET=x({x0},{x0 + chunk})&SUBSET=y({y0},{y0 + chunk})&FORMAT=image/tiff"
     )
-    out.write_bytes(get(url, binary=True))
+    write_atomic(out, get(url, binary=True, expected_host="service.pdok.nl"))
 
 
 LOCATIESERVER = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/free"
@@ -153,7 +172,7 @@ def search_all(fq, fl):
     docs, start = [], 0
     while True:
         q = urllib.parse.urlencode({"q": "*", "fq": fq, "fl": fl, "rows": 100, "start": start}, doseq=True)
-        d = get(f"{LOCATIESERVER}?{q}")["response"]
+        d = get(f"{LOCATIESERVER}?{q}", expected_host="api.pdok.nl")["response"]
         docs += d["docs"]
         start += 100
         if start >= d["numFound"]:
@@ -167,31 +186,39 @@ def fetch_addresses():
         return
     pts = []
     for place in PLACES:
-        where = [f'woonplaatsnaam:"{place}"', "type:adres"]
+        escaped_place = place.replace("\\", "\\\\").replace('"', '\\"')
+        where = [f'woonplaatsnaam:"{escaped_place}"', "type:adres"]
         queries = [where]
         q = urllib.parse.urlencode({"q": "*", "fq": where, "rows": 0}, doseq=True)
-        if get(f"{LOCATIESERVER}?{q}")["response"]["numFound"] > 10000:
+        if get(f"{LOCATIESERVER}?{q}", expected_host="api.pdok.nl")["response"]["numFound"] > 10000:
             # A big place (IJsselstein) has more addresses than one query may return: ask per postcode area, and
             # once more for the addresses without a postcode (berths, caravan pitches).
             pc4 = sorted({d["postcode"][:4] for d in search_all([where[0], "type:postcode"], "postcode")})
             queries = [where + [f"postcode:{pc}*"] for pc in pc4] + [where + ["-postcode:[* TO *]"]]
         for fq in queries:
             for doc in search_all(fq, "weergavenaam,centroide_rd"):
-                x, y = (float(v) for v in doc["centroide_rd"][6:-1].split())
+                centroid = doc.get("centroide_rd", "")
+                if not (centroid.startswith("POINT(") and centroid.endswith(")")):
+                    continue
+                x, y = (float(v) for v in centroid[6:-1].split())
                 # There is a second Vianen in Noord-Brabant: keep only what lies on the map.
                 if XMIN <= x <= XMAX and YMIN <= y <= YMAX:
                     pts.append((x, y, doc["weergavenaam"]))
         print(f"addresses {place}: {sum(p[2].endswith(' ' + place) for p in pts)} on the map", file=sys.stderr)
-    out.write_text(json.dumps(pts))
+    write_atomic(out, json.dumps(pts))
 
 
 def overpass(out, q, what):
     """Run an Overpass query into out (Overpass is often busy, so try a few servers)."""
     for host in ("overpass-api.de/api/interpreter", "overpass.private.coffee/api/interpreter", "maps.mail.ru/osm/tools/overpass/api/interpreter"):
+        expected_host = host.split("/", 1)[0]
         try:
             req = urllib.request.Request(f"https://{host}", data=urllib.parse.urlencode({"data": q}).encode(), headers=UA)
             with urllib.request.urlopen(req, timeout=180) as r:
-                out.write_bytes(r.read())
+                final = urllib.parse.urlparse(r.geturl())
+                if final.scheme != "https" or final.hostname != expected_host:
+                    raise ValueError(f"Unexpected redirect URL: {r.geturl()}")
+                write_atomic(out, read_limited(r))
             return
         except Exception as e:  # noqa: BLE001
             print(f"overpass {host}: {e}", file=sys.stderr)

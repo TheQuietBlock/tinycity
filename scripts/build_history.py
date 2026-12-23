@@ -23,18 +23,27 @@ RCE = "Rijksdienst voor het Cultureel Erfgoed, CC BY-SA 4.0"
 STOPS = []
 
 
+MAX_IMAGE_BYTES = 50 * 1024 * 1024  # 50 MiB cap per downloaded image
+
+
 def commons_thumb(name, width=960):  # Wikimedia only serves a fixed set of thumbnail widths
     h = hashlib.md5(name.encode()).hexdigest()
-    q = urllib.parse.quote(name)
+    q = urllib.parse.quote(name, safe="")
     return f"https://upload.wikimedia.org/wikipedia/commons/thumb/{h[0]}/{h[:2]}/{q}/{width}px-{q}"
 
 
-def download(url, tries=6):
+def download(url, tries=6, expected_host="upload.wikimedia.org"):
     """Wikimedia rate-limits bursts of thumbnail requests; wait politely and retry."""
     req = urllib.request.Request(url, headers={"User-Agent": f"isometric-{SLUG}/0.1 (personal map)"})
     for attempt in range(tries):
         try:
-            data = urllib.request.urlopen(req, timeout=60).read()
+            with urllib.request.urlopen(req, timeout=60) as r:
+                final = urllib.parse.urlparse(r.geturl())
+                if final.scheme != "https" or (expected_host and final.hostname != expected_host):
+                    raise ValueError(f"Unexpected redirect URL: {r.geturl()}")
+                data = r.read(MAX_IMAGE_BYTES + 1)
+                if len(data) > MAX_IMAGE_BYTES:
+                    raise ValueError(f"Response exceeded {MAX_IMAGE_BYTES} bytes from {r.geturl()}")
             time.sleep(3)
             return data
         except urllib.error.HTTPError as e:
@@ -100,10 +109,12 @@ def main():
         for k, (name, credit) in enumerate(s.get("photos", [])):
             dst = out_dir / f"{i:02d}_{k}.jpg"
             if not dst.exists():
-                dst.write_bytes(download(commons_thumb(name)))
-                resize_jpeg(dst)
+                tmp = dst.with_suffix(".jpg.tmp")
+                tmp.write_bytes(download(commons_thumb(name)))
+                resize_jpeg(tmp)
+                tmp.replace(dst)
             stop["photos"].append({"src": f"history/{dst.name}", "credit": credit,
-                                   "url": f"https://commons.wikimedia.org/wiki/File:{urllib.parse.quote(name)}"})
+                                   "url": f"https://commons.wikimedia.org/wiki/File:{urllib.parse.quote(name, safe='')}"})
         stops.append(stop)
     stops = route_order(stops)
     for n, stop in enumerate(stops, start=1):

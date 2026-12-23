@@ -25,7 +25,7 @@ exec podman run --rm "${tty[@]}" \
   --userns=keep-id \
   --cap-drop=all \
   --security-opt=no-new-privileges \
-  --memory="${POD_MEMORY:-10g}" --memory-swap="${POD_SWAP:--1}" --shm-size=2g \
+  --memory="${POD_MEMORY:-10g}" --memory-swap="${POD_SWAP:--1}" --pids-limit="${POD_PIDS:-2048}" --shm-size=2g \
   -v "$PWD:/work:z" \
   -v isometric-node:/work/node_modules:U \
   -v isometric-uv:/cache/uv:U \

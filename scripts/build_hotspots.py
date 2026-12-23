@@ -90,9 +90,11 @@ def photo(name, credit):
     dst = PHOTOS / f"{hashlib.md5(name.encode()).hexdigest()[:12]}.jpg"
     if not dst.exists():
         PHOTOS.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(download(commons_thumb(name)))
-        resize_jpeg(dst)
-    return {"src": f"photos/{dst.name}", "credit": credit, "url": f"https://commons.wikimedia.org/wiki/File:{urllib.parse.quote(name)}"}
+        tmp = dst.with_suffix(".jpg.tmp")
+        tmp.write_bytes(download(commons_thumb(name)))
+        resize_jpeg(tmp)
+        tmp.replace(dst)
+    return {"src": f"photos/{dst.name}", "credit": credit, "url": f"https://commons.wikimedia.org/wiki/File:{urllib.parse.quote(name, safe='')}"}
 
 
 if __name__ == "__main__":
