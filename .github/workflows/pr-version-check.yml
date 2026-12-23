@@ -10,8 +10,7 @@ on:
       - synchronize
       - reopened
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
@@ -21,19 +20,22 @@ jobs:
   check-pr-title:
     name: Validate [MAJ]/[MIN]/[PAT] prefix
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Check PR title starts with [MAJ], [MIN], or [PAT]
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           set -euo pipefail
-          if [[ ! "$PR_TITLE" =~ ^\[(MAJ|MIN|PAT)\][[:space:]]+[^[:space:]] ]]; then
+          SAFE_TITLE="${PR_TITLE//$'\r'/ }"
+          SAFE_TITLE="${SAFE_TITLE//$'\n'/ }"
+          if [[ ! "$PR_TITLE" =~ ^\[(MAJ|MIN|PAT)\][[:blank:]]+[^[:space:]] ]]; then
             echo "::error::PR title must start with [MAJ], [MIN], or [PAT] followed by a space and description."
-            echo "Current title: $PR_TITLE"
+            echo "Current title: ${SAFE_TITLE}"
             echo "Examples:"
             echo "  [PAT] Fix nginx header configuration"
             echo "  [MIN] Add automated versioning pipeline"
             echo "  [MAJ] Replace legacy deployment layout"
             exit 1
           fi
-          echo "Valid PR version marker detected in title: $PR_TITLE"
+          echo "Valid PR version marker detected in title: ${SAFE_TITLE}"
