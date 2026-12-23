@@ -6,6 +6,7 @@
 set -euo pipefail
 builtin cd "$(dirname "$0")"
 SCALE="${SCALE:-4}"
+[[ "$SCALE" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "Invalid SCALE: $SCALE" >&2; exit 1; }
 SITE=site
 mapfile -t VIEWS < <(builtin cd scripts && python3 -c "from config import VIEWS; print('\n'.join(map(str, VIEWS)))")
 
@@ -53,19 +54,22 @@ cp viewer/index.html viewer/en.json viewer/og.png data/build/places.json data/bu
 # The public address for link previews (og:url, og:image): SITE_URL, or a site.env file next to this script that
 # sets it (kept out of git). Without one, those tags are left out.
 if [ -z "${SITE_URL:-}" ] && [ -f site.env ]; then
-  SITE_URL=$(sed -n 's/^SITE_URL=//p' site.env | tail -n 1 | sed "s/^['\"]//; s/['\"]$//")
+  SITE_URL=$(sed -n 's/^SITE_URL=//p' site.env | tail -n 1 | tr -d '\r' | sed "s/^['\"]//; s/['\"]$//")
 fi
 python3 - "$SITE/index.html" "${SITE_URL:-}" <<'PY'
 import html
 import sys
+import urllib.parse
 from pathlib import Path
 
 p = Path(sys.argv[1])
 url = sys.argv[2].rstrip("/")
 text = p.read_text()
 if url:
-    if not url.startswith(("https://", "http://")):
-        sys.exit(f"Invalid SITE_URL scheme (expected http:// or https://): {url}")
+    parsed = urllib.parse.urlparse(url)
+    local_http = parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1")
+    if not parsed.hostname or (parsed.scheme != "https" and not local_http):
+        sys.exit(f"Invalid SITE_URL (expected https:// URL): {url}")
     safe_url = html.escape(f"{url}/", quote=True)
     text = text.replace("__SITE_URL__", safe_url)
 else:

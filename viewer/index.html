@@ -408,12 +408,19 @@
   const LANG = askedLang === 'en' || askedLang === 'nl' ? askedLang
     : (navigator.languages || [navigator.language]).some((l) => /^nl\b/i.test(l || '')) ? 'nl' : 'en';
   let EN = {};
-  const T = (text) => (LANG === 'en' && text && EN[text]) || text;
+  const T = (text) => (LANG === 'en' && text && Object.hasOwn(EN, text) ? EN[text] : text);
   const L = (nl, en) => (LANG === 'en' ? en : nl);
   function safeHref(u) {
     try {
       const p = new URL(u, location.href);
       return p.protocol === 'https:' || p.protocol === 'http:' ? p.href : '';
+    } catch { return ''; }
+  }
+  function safeSrc(u) {
+    try {
+      if (typeof u !== 'string' || !u) return '';
+      const p = new URL(u, location.href);
+      return p.origin === location.origin && (p.protocol === 'https:' || p.protocol === 'http:') ? p.href : '';
     } catch { return ''; }
   }
   function makeLink(u, label) {
@@ -422,7 +429,7 @@
     const a = document.createElement('a');
     a.href = href;
     a.target = '_blank';
-    a.rel = 'noopener';
+    a.rel = 'noopener noreferrer';
     a.textContent = label;
     return a;
   }
@@ -517,7 +524,9 @@
     if (Math.abs(g.x) > hx || Math.abs(g.z) > hz) return;
     const X = M.area.cx + g.x, Y = M.area.cy - g.z;
     const [lat, lon] = rdToWgs(X, Y);
-    coords.innerHTML = `<b>GPS</b> ${nl(lat, 4)}° N · ${nl(lon, 4)}° ${L('O', 'E')}`;
+    const b = document.createElement('b');
+    b.textContent = 'GPS';
+    coords.replaceChildren(b, ` ${nl(lat, 4)}° N · ${nl(lon, 4)}° ${L('O', 'E')}`);
   }
 
   function updateZoom() {
@@ -781,10 +790,11 @@
     document.getElementById('info-title').textContent = T(h.name);
     document.getElementById('info-text').textContent = T(h.text || stop?.text || h.note || '');
     const ph = h.photo || stop?.photos[0];
-    document.getElementById('info-figure').hidden = !ph;
-    if (ph) {
+    const phSrc = ph ? safeSrc(ph.src) : '';
+    document.getElementById('info-figure').hidden = !phSrc;
+    if (phSrc) {
       const img = document.getElementById('info-img');
-      img.src = ph.src;
+      img.src = phSrc;
       img.alt = T(ph.credit);
       const credit = document.getElementById('info-credit');
       const link = makeLink(ph.url, T(ph.credit));
@@ -912,8 +922,11 @@
     if (!photos.length) return;
     photoIdx = (k + photos.length) % photos.length;
     const ph = photos[photoIdx];
+    const phSrc = safeSrc(ph.src);
+    document.getElementById('tour-figure').hidden = !phSrc;
+    if (!phSrc) return;
     const img = document.getElementById('tour-img');
-    img.src = ph.src;
+    img.src = phSrc;
     img.alt = T(ph.credit);
     const credit = document.getElementById('tour-credit');
     const creditLink = makeLink(ph.url, T(ph.credit));

@@ -6,6 +6,7 @@
 set -euo pipefail
 builtin cd "$(dirname "$0")"
 SCALE="${SCALE:-4}"
+[[ "$SCALE" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "Invalid SCALE: $SCALE" >&2; exit 1; }
 
 if [ -z "${RENDER_ONLY:-}" ]; then
   (builtin cd scripts && python3 fetch.py)
@@ -20,7 +21,7 @@ if [ -z "${RENDER_ONLY:-}" ]; then
   (builtin cd scripts && python3 build_history.py)
 fi
 
-[ -d node_modules ] || bun install
+[ -d node_modules ] || bun install --frozen-lockfile
 # Every view in scripts/config.py, each with the mask of buildings and trees that the viewer draws again over the
 # cars and walkers behind them.
 mapfile -t VIEWS < <(builtin cd scripts && python3 -c "from config import VIEWS; print('\n'.join(map(str, VIEWS)))")
