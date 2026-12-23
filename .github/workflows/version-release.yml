@@ -18,8 +18,7 @@ on:
           - minor
           - major
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-main
@@ -28,8 +27,11 @@ concurrency:
 jobs:
   release:
     name: Tag and release version
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main')
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main')
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -47,18 +49,22 @@ jobs:
           set -euo pipefail
           BASE_VERSION="0.9.0"
 
-          LATEST_TAG="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+          LATEST_TAG="$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
           if [[ -z "$LATEST_TAG" ]]; then
             CURRENT_VERSION="$BASE_VERSION"
           else
             CURRENT_VERSION="${LATEST_TAG#v}"
+          fi
+          if [[ ! "$CURRENT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Latest tag is not strict MAJOR.MINOR.PATCH semver."
+            exit 1
           fi
 
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             case "$DISPATCH_BUMP" in
               initial-0.9.0)
                 if [[ -n "$LATEST_TAG" ]]; then
-                  echo "::error::Repository already has version tag $LATEST_TAG; refusing to create initial v0.9.0 tag."
+                  echo "::error::Repository already has version tag ${LATEST_TAG}; refusing to create initial v0.9.0 tag."
                   exit 1
                 fi
                 NEW_VERSION="0.9.0"
@@ -68,25 +74,31 @@ jobs:
               minor) BUMP_TYPE="minor" ;;
               major) BUMP_TYPE="major" ;;
               *)
-                echo "::error::Unsupported dispatch bump value: $DISPATCH_BUMP"
+                echo "::error::Unsupported dispatch bump value."
                 exit 1
                 ;;
             esac
           else
-            if [[ "$PR_TITLE" =~ ^\[MAJ\][[:space:]]+[^[:space:]] ]]; then
+            if [[ "$PR_TITLE" =~ ^\[MAJ\][[:blank:]]+[^[:space:]] ]]; then
               BUMP_TYPE="major"
-            elif [[ "$PR_TITLE" =~ ^\[MIN\][[:space:]]+[^[:space:]] ]]; then
+            elif [[ "$PR_TITLE" =~ ^\[MIN\][[:blank:]]+[^[:space:]] ]]; then
               BUMP_TYPE="minor"
-            elif [[ "$PR_TITLE" =~ ^\[PAT\][[:space:]]+[^[:space:]] ]]; then
+            elif [[ "$PR_TITLE" =~ ^\[PAT\][[:blank:]]+[^[:space:]] ]]; then
               BUMP_TYPE="patch"
             else
-              echo "::error::Merged PR title does not start with [MAJ], [MIN], or [PAT]: $PR_TITLE"
+              SAFE_TITLE="${PR_TITLE//$'\r'/ }"
+              SAFE_TITLE="${SAFE_TITLE//$'\n'/ }"
+              echo "::error::Merged PR title does not start with [MAJ], [MIN], or [PAT]."
+              echo "Current title: ${SAFE_TITLE}"
               exit 1
             fi
           fi
 
           if [[ "${NEW_VERSION:-}" == "" ]]; then
             IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT_VERSION"
+            MAJOR=$((10#$MAJOR))
+            MINOR=$((10#$MINOR))
+            PATCH=$((10#$PATCH))
             case "$BUMP_TYPE" in
               major)
                 MAJOR=$((MAJOR + 1))
